@@ -1,0 +1,16 @@
+backend/.env
+__pycache__/
+*.pyc
+*.pyo
+.env
+.venv/
+venv/
+*.db
+/data/
+*.csv
+
+node_modules/
+dist/
+.DS_Store
+*.log
+/tmp/

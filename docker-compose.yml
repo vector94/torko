@@ -1,0 +1,25 @@
+version: "3.9"
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - torko-data:/data
+    environment:
+      - DB_PATH=/data/torko.db
+      - WORK_DIR=/tmp/torko
+      - CK_JAR=/app/tools/ck.jar
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  torko-data:
