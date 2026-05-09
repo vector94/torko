@@ -18,6 +18,7 @@ from typing import List
 
 from db.schema import get_db
 from adapters.ck import CKAdapter
+from adapters.ckjm import CKJMAdapter
 
 WORK_DIR = os.environ.get("WORK_DIR", "/tmp/torko")
 
@@ -50,6 +51,7 @@ async def run_analysis_job(
         work_dir.mkdir(parents=True, exist_ok=True)
 
         ck = CKAdapter()
+        ckjm = CKJMAdapter()
 
         for i, release in enumerate(releases):
             prefix = f"[{i + 1}/{len(releases)}] {release}"
@@ -62,10 +64,20 @@ async def run_analysis_job(
                 _update_job(job_id, "running", f"{prefix}: running CK…")
                 ck_out = work_dir / f"ck-{release}"
                 df = await ck.run(clone_dir, ck_out)
-
                 if not df.empty:
-                    _update_job(job_id, "running", f"{prefix}: storing {len(df)} metric rows…")
+                    _update_job(job_id, "running", f"{prefix}: storing {len(df)} CK rows…")
                     _store_metrics(project_id, release, df)
+
+            if "ckjm" in tools:
+                _update_job(job_id, "running", f"{prefix}: running CKJM (downloading JARs)…")
+                ckjm_out = work_dir / f"ckjm-{release}"
+                try:
+                    df_jm = await ckjm.run(clone_dir, ckjm_out)
+                    if not df_jm.empty:
+                        _update_job(job_id, "running", f"{prefix}: storing {len(df_jm)} CKJM rows…")
+                        _store_metrics(project_id, release, df_jm)
+                except Exception as exc:
+                    _update_job(job_id, "running", f"{prefix}: CKJM skipped — {str(exc)[:120]}")
 
             # Clean up cloned source immediately to save disk
             shutil.rmtree(clone_dir, ignore_errors=True)

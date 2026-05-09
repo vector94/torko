@@ -9,8 +9,6 @@ Higher score = harder to maintain.
 
 from typing import Dict, List, Any
 
-from pipeline.aggregator import SUM_METRICS
-
 DEFAULT_WEIGHTS: Dict[str, float] = {
     "cbo": 0.25,
     "wmc": 0.25,
@@ -21,19 +19,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
 }
 
 
-def compute_risk(db_rows, weights: Dict[str, float]) -> List[Dict[str, Any]]:
-    # Build module × metric matrix from DB rows
-    modules: Dict[str, Dict[str, float]] = {}
-    for row in db_rows:
-        module = row["module"]
-        metric = row["metric"]
-        mean_val = float(row["mean_value"] or 0)
-        sum_val = float(row["sum_value"] or 0)
-
-        if module not in modules:
-            modules[module] = {}
-        modules[module][metric] = sum_val if metric in SUM_METRICS else mean_val
-
+def compute_risk(modules: Dict[str, Dict[str, float]], weights: Dict[str, float]) -> List[Dict[str, Any]]:
     if not modules:
         return []
 
