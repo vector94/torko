@@ -1,3 +1,4 @@
+import statistics as _stats
 import uuid
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv
@@ -177,27 +178,45 @@ async def get_structure(project_id: str, release: str):
 
 @app.get("/heatmap/{project_id}/{release}")
 async def get_heatmap(project_id: str, release: str):
+    from pipeline.aggregator import SUM_METRICS
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT module, metric,
-                      AVG(value) AS mean_value,
-                      SUM(value) AS sum_value
+            """SELECT module, metric, value
                FROM metrics
-               WHERE project_id=? AND release=?
-               GROUP BY module, metric""",
+               WHERE project_id=? AND release=?""",
             (project_id, release),
         ).fetchall()
 
-    modules: dict = {}
+    # Group raw values per module per metric
+    raw: dict = {}
     for r in rows:
-        m = r["module"]
-        if m not in modules:
-            modules[m] = []
-        modules[m].append({
-            "x": r["metric"],
-            "y": aggregate_value(r["metric"], r["mean_value"], r["sum_value"]),
-        })
-    return [{"id": m, "data": data} for m, data in modules.items()]
+        raw.setdefault(r["module"], {}).setdefault(r["metric"], []).append(r["value"])
+
+    result = []
+    for module, metrics in raw.items():
+        data = []
+        for metric, values in metrics.items():
+            vs = sorted(v for v in values if v is not None)
+            if not vs:
+                continue
+            n        = len(vs)
+            mean_val = _stats.mean(vs)
+            sd_val   = _stats.stdev(vs) if n > 1 else 0.0
+            q1       = _quantile(vs, 0.25)
+            q3       = _quantile(vs, 0.75)
+            data.append({
+                "x":      metric,
+                "mean":   round(mean_val, 2),
+                "median": round(_quantile(vs, 0.50), 2),
+                "p90":    round(_quantile(vs, 0.90), 2),
+                "max":    round(vs[-1], 2),
+                "sum":    round(sum(vs), 2),
+                "sd":     round(sd_val, 2),
+                "iqr":    round(q3 - q1, 2),
+                "cv":     round(sd_val / mean_val, 3) if mean_val != 0 else None,
+            })
+        result.append({"id": module, "data": data})
+    return result
 
 
 @app.get("/drilldown/{project_id}/{release}/{module}")
@@ -224,16 +243,43 @@ async def get_drilldown(project_id: str, release: str, module: str):
 async def get_trends(project_id: str, metric: str = "cbo"):
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT release, module,
-                      AVG(value) AS mean_value,
-                      SUM(value) AS sum_value
+            """SELECT release, module, value
                FROM metrics
                WHERE project_id=? AND metric=?
-               GROUP BY release, module
                ORDER BY release""",
             (project_id, metric),
         ).fetchall()
-    return compute_trends(rows, metric)
+
+    # Group raw values per module per release
+    raw: dict = {}
+    for r in rows:
+        raw.setdefault(r["module"], {}).setdefault(r["release"], []).append(r["value"])
+
+    result = []
+    for module, releases in raw.items():
+        data = []
+        for release, values in releases.items():
+            vs = sorted(v for v in values if v is not None)
+            if not vs:
+                continue
+            n        = len(vs)
+            mean_val = _stats.mean(vs)
+            sd_val   = _stats.stdev(vs) if n > 1 else 0.0
+            q1       = _quantile(vs, 0.25)
+            q3       = _quantile(vs, 0.75)
+            data.append({
+                "x":      release,
+                "mean":   round(mean_val, 2),
+                "median": round(_quantile(vs, 0.50), 2),
+                "p90":    round(_quantile(vs, 0.90), 2),
+                "max":    round(vs[-1], 2),
+                "sum":    round(sum(vs), 2),
+                "sd":     round(sd_val, 2),
+                "iqr":    round(q3 - q1, 2),
+                "cv":     round(sd_val / mean_val, 3) if mean_val != 0 else 0,
+            })
+        result.append({"id": module, "data": sorted(data, key=lambda p: p["x"])})
+    return result
 
 
 @app.get("/risk/{project_id}/{release}")
@@ -246,48 +292,334 @@ async def get_risk(
     w_loc: float = DEFAULT_WEIGHTS["loc"],
     w_dit: float = DEFAULT_WEIGHTS["dit"],
     w_noc: float = DEFAULT_WEIGHTS["noc"],
+    stat: str = "median",
 ):
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT module, metric,
-                      AVG(value) AS mean_value,
-                      SUM(value) AS sum_value
+            """SELECT module, metric, value
                FROM metrics
-               WHERE project_id=? AND release=?
-               GROUP BY module, metric""",
+               WHERE project_id=? AND release=?""",
             (project_id, release),
         ).fetchall()
+
+    # Group raw values per module per metric
+    raw: dict = {}
+    for r in rows:
+        raw.setdefault(r["module"], {}).setdefault(r["metric"], []).append(r["value"])
+
+    def _pick(vs: list) -> float:
+        vs = sorted(v for v in vs if v is not None)
+        if not vs:
+            return 0.0
+        n       = len(vs)
+        mean_v  = _stats.mean(vs)
+        sd_v    = _stats.stdev(vs) if n > 1 else 0.0
+        q1      = _quantile(vs, 0.25)
+        q3      = _quantile(vs, 0.75)
+        return {
+            "mean":   mean_v,
+            "median": _quantile(vs, 0.50),
+            "p90":    _quantile(vs, 0.90),
+            "max":    vs[-1],
+            "sum":    sum(vs),
+            "sd":     sd_v,
+            "iqr":    q3 - q1,
+            "cv":     sd_v / mean_v if mean_v != 0 else 0.0,
+        }.get(stat, _quantile(vs, 0.50))
+
+    # Build module × metric matrix using selected stat
+    modules: dict = {
+        mod: {metric: _pick(vals) for metric, vals in metrics.items()}
+        for mod, metrics in raw.items()
+    }
 
     weights = {
         "cbo": w_cbo, "wmc": w_wmc, "lcom_star": w_lcom,
         "loc": w_loc, "dit": w_dit, "noc": w_noc,
     }
-    return compute_risk(rows, weights)
+    return compute_risk(modules, weights)
 
 
 @app.get("/correlation/{project_id}/{release}")
-async def get_correlation(project_id: str, release: str, x: str = "loc", y: str = "cbo"):
+async def get_correlation(project_id: str, release: str, x: str = "loc", y: str = "cbo", stat: str = "median"):
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT module,
-                      MAX(CASE WHEN metric=? THEN
-                            CASE WHEN metric IN ('loc','nom','nof','fanin','fanout') THEN sum_val ELSE mean_val END
-                          END) AS x_val,
-                      MAX(CASE WHEN metric=? THEN
-                            CASE WHEN metric IN ('loc','nom','nof','fanin','fanout') THEN sum_val ELSE mean_val END
-                          END) AS y_val
-               FROM (
-                 SELECT module, metric,
-                        AVG(value) AS mean_val,
-                        SUM(value) AS sum_val
-                 FROM metrics
-                 WHERE project_id=? AND release=? AND metric IN (?,?)
-                 GROUP BY module, metric
-               )
-               GROUP BY module""",
-            (x, y, project_id, release, x, y),
+            """SELECT module, metric, value
+               FROM metrics
+               WHERE project_id=? AND release=? AND metric IN (?,?)""",
+            (project_id, release, x, y),
         ).fetchall()
-    return [{"module": r["module"], "x": r["x_val"], "y": r["y_val"]} for r in rows if r["x_val"] is not None]
+
+    raw: dict = {}
+    for r in rows:
+        raw.setdefault(r["module"], {}).setdefault(r["metric"], []).append(r["value"])
+
+    def _pick(vs: list) -> float:
+        vs = sorted(v for v in vs if v is not None)
+        if not vs:
+            return 0.0
+        n      = len(vs)
+        mean_v = _stats.mean(vs)
+        sd_v   = _stats.stdev(vs) if n > 1 else 0.0
+        q1     = _quantile(vs, 0.25)
+        q3     = _quantile(vs, 0.75)
+        return {
+            "mean":   mean_v,
+            "median": _quantile(vs, 0.50),
+            "p90":    _quantile(vs, 0.90),
+            "max":    vs[-1],
+            "sum":    sum(vs),
+            "sd":     sd_v,
+            "iqr":    q3 - q1,
+            "cv":     sd_v / mean_v if mean_v != 0 else 0.0,
+        }.get(stat, _quantile(vs, 0.50))
+
+    result = []
+    for module, metrics in raw.items():
+        if x not in metrics or y not in metrics:
+            continue
+        xv = _pick(metrics[x])
+        yv = _pick(metrics[y])
+        result.append({"module": module, "x": round(xv, 3), "y": round(yv, 3)})
+    return result
+
+
+@app.get("/packages/{project_id}/{release}")
+async def get_packages(project_id: str, release: str, depth: int = 4):
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT package, class, metric, value
+               FROM metrics
+               WHERE project_id=? AND release=? AND tool='ck'
+               AND LOWER(package) NOT LIKE '%test%'""",
+            (project_id, release),
+        ).fetchall()
+
+    _TEST_SUFFIXES = ("Test", "Tests", "TestCase", "IT", "Spec", "Suite")
+
+    class_pkg: dict = {}
+    class_metrics: dict = {}
+    for r in rows:
+        cls = r["class"]
+        simple = cls.rsplit(".", 1)[-1]
+        if any(simple.endswith(s) for s in _TEST_SUFFIXES):
+            continue
+        parts = r["package"].split(".")
+        pkg = ".".join(parts[:depth]) if depth and len(parts) > depth else r["package"]
+        class_pkg[cls] = pkg
+        if cls not in class_metrics:
+            class_metrics[cls] = {}
+        class_metrics[cls][r["metric"]] = r["value"]
+
+    pkg_classes: dict = {}
+    for cls, pkg in class_pkg.items():
+        pkg_classes.setdefault(pkg, []).append(class_metrics[cls])
+
+    _AGGS = [
+        ("cbo",       ["mean", "median", "max"]),
+        ("wmc",       ["mean", "median", "max", "sum"]),
+        ("lcom_star", ["mean", "median"]),
+        ("loc",       ["mean", "sum"]),
+        ("rfc",       ["mean", "max"]),
+        ("dit",       ["mean", "max"]),
+        ("fanin",     ["mean", "sum"]),
+        ("fanout",    ["mean", "sum"]),
+        ("nom",       ["mean", "sum"]),
+        ("nof",       ["mean", "sum"]),
+    ]
+
+    result = []
+    for pkg in sorted(pkg_classes):
+        classes = pkg_classes[pkg]
+        row_out: dict = {"package": pkg, "num_classes": len(classes)}
+        for metric, agg_types in _AGGS:
+            vals = [c[metric] for c in classes if metric in c and c[metric] is not None]
+            if not vals:
+                continue
+            for agg_type in agg_types:
+                key = f"{'total' if agg_type == 'sum' else agg_type}_{metric}"
+                if agg_type == "mean":
+                    row_out[key] = round(_stats.mean(vals), 4)
+                elif agg_type == "median":
+                    row_out[key] = round(_stats.median(vals), 4)
+                elif agg_type == "max":
+                    row_out[key] = round(max(vals), 4)
+                elif agg_type == "sum":
+                    row_out[key] = round(sum(vals), 4)
+        result.append(row_out)
+
+    return sorted(result, key=lambda r: -r["num_classes"])
+
+
+# ---------------------------------------------------------------------------
+# Descriptive statistics endpoints
+# ---------------------------------------------------------------------------
+
+def _quantile(sv: list, q: float) -> float:
+    """Linear interpolation quantile on a pre-sorted list."""
+    n = len(sv)
+    if n == 0:
+        return 0.0
+    pos = q * (n - 1)
+    lo = int(pos)
+    hi = lo + 1
+    if hi >= n:
+        return float(sv[-1])
+    return sv[lo] + (pos - lo) * (sv[hi] - sv[lo])
+
+
+@app.get("/stats/{project_id}")
+async def get_stats(project_id: str):
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT release, metric, value
+               FROM metrics
+               WHERE project_id=? AND tool='ck'
+               ORDER BY release, metric""",
+            (project_id,),
+        ).fetchall()
+
+    raw: dict = {}
+    for r in rows:
+        raw.setdefault(r["release"], {}).setdefault(r["metric"], []).append(r["value"])
+
+    result: dict = {}
+    for rel, metrics in raw.items():
+        result[rel] = {}
+        for met, values in metrics.items():
+            if not values:
+                continue
+            vs = sorted(v for v in values if v is not None)
+            n = len(vs)
+            if n == 0:
+                continue
+            q1       = _quantile(vs, 0.25)
+            med      = _quantile(vs, 0.50)
+            q3       = _quantile(vs, 0.75)
+            p90      = _quantile(vs, 0.90)
+            iqr      = q3 - q1
+            lo_fence = q1 - 1.5 * iqr
+            hi_fence = q3 + 1.5 * iqr
+            wlo      = next((v for v in vs if v >= lo_fence), vs[0])
+            whi      = next((v for v in reversed(vs) if v <= hi_fence), vs[-1])
+            mean_val = _stats.mean(vs)
+            std_val  = _stats.stdev(vs) if n > 1 else 0.0
+            zero_count = sum(1 for v in vs if v == 0)
+            result[rel][met] = {
+                "n":             n,
+                "min":           round(vs[0], 4),
+                "q1":            round(q1, 4),
+                "median":        round(med, 4),
+                "mean":          round(mean_val, 4),
+                "q3":            round(q3, 4),
+                "p90":           round(p90, 4),
+                "max":           round(vs[-1], 4),
+                "std":           round(std_val, 4),
+                "iqr":           round(iqr, 4),
+                "cv":            round(std_val / mean_val, 4) if mean_val != 0 else None,
+                "whisker_low":   round(wlo, 4),
+                "whisker_high":  round(whi, 4),
+                "outlier_count": sum(1 for v in vs if v < lo_fence or v > hi_fence),
+                "zero_count":    zero_count,
+                "zero_pct":      round(zero_count / n * 100, 2),
+            }
+    return result
+
+
+@app.get("/module-stats/{project_id}/{release}")
+async def get_module_stats(project_id: str, release: str):
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT module, metric, value
+               FROM metrics
+               WHERE project_id=? AND release=? AND tool='ck'
+               ORDER BY module, metric""",
+            (project_id, release),
+        ).fetchall()
+
+    raw: dict = {}
+    for r in rows:
+        raw.setdefault(r["module"], {}).setdefault(r["metric"], []).append(r["value"])
+
+    result: dict = {}
+    for mod, metrics in raw.items():
+        result[mod] = {}
+        for met, values in metrics.items():
+            if not values:
+                continue
+            vs = sorted(v for v in values if v is not None)
+            n = len(vs)
+            if n == 0:
+                continue
+            q1       = _quantile(vs, 0.25)
+            med      = _quantile(vs, 0.50)
+            q3       = _quantile(vs, 0.75)
+            p90      = _quantile(vs, 0.90)
+            iqr      = q3 - q1
+            lo_fence = q1 - 1.5 * iqr
+            hi_fence = q3 + 1.5 * iqr
+            wlo      = next((v for v in vs if v >= lo_fence), vs[0])
+            whi      = next((v for v in reversed(vs) if v <= hi_fence), vs[-1])
+            mean_val = _stats.mean(vs)
+            std_val  = _stats.stdev(vs) if n > 1 else 0.0
+            zero_count = sum(1 for v in vs if v == 0)
+            result[mod][met] = {
+                "n":             n,
+                "min":           round(vs[0], 4),
+                "q1":            round(q1, 4),
+                "median":        round(med, 4),
+                "mean":          round(mean_val, 4),
+                "q3":            round(q3, 4),
+                "p90":           round(p90, 4),
+                "max":           round(vs[-1], 4),
+                "std":           round(std_val, 4),
+                "iqr":           round(iqr, 4),
+                "cv":            round(std_val / mean_val, 4) if mean_val != 0 else None,
+                "whisker_low":   round(wlo, 4),
+                "whisker_high":  round(whi, 4),
+                "outlier_count": sum(1 for v in vs if v < lo_fence or v > hi_fence),
+                "zero_count":    zero_count,
+                "zero_pct":      round(zero_count / n * 100, 2),
+            }
+    return result
+
+
+@app.get("/histogram/{project_id}/{release}/{metric}")
+async def get_histogram(project_id: str, release: str, metric: str, bins: int = 20):
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT value FROM metrics
+               WHERE project_id=? AND release=? AND metric=? AND tool='ck'""",
+            (project_id, release, metric),
+        ).fetchall()
+
+    values = [r["value"] for r in rows if r["value"] is not None]
+    if not values:
+        return []
+
+    vs = sorted(values)
+    n = len(vs)
+    cap = _quantile(vs, 0.95)          # cap Y at P95 so skewed tails don't compress the chart
+    min_v = 0.0
+    max_v = max(cap, vs[0] + 1e-9)     # avoid zero-width range
+
+    bin_size = (max_v - min_v) / bins
+    counts = [0] * bins
+    beyond = 0
+    for v in values:
+        if v > max_v:
+            beyond += 1
+        else:
+            idx = min(int((v - min_v) / bin_size), bins - 1)
+            counts[idx] += 1
+
+    result = [
+        {"bin": f"{min_v + i * bin_size:.2g}–{min_v + (i + 1) * bin_size:.2g}", "count": counts[i]}
+        for i in range(bins)
+    ]
+    if beyond:
+        result.append({"bin": f">{max_v:.2g}", "count": beyond})
+    return result
 
 
 # ---------------------------------------------------------------------------
