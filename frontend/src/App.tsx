@@ -6,8 +6,12 @@ import Overview from "./pages/Overview";
 import Heatmap from "./pages/Heatmap";
 import Drilldown from "./pages/Drilldown";
 import Trends from "./pages/Trends";
-import RiskScore from "./pages/RiskScore";
+// import RiskScore from "./pages/RiskScore";
 import Structure from "./pages/Structure";
+import Correlation from "./pages/Correlation";
+import Packages from "./pages/Packages";
+// import Stats from "./pages/Stats";
+import ModuleStats from "./pages/ModuleStats";
 
 export default function App() {
   return (
@@ -21,7 +25,11 @@ export default function App() {
           <Route path="project/:projectId/heatmap" element={<Heatmap />} />
           <Route path="project/:projectId/heatmap/:module" element={<Drilldown />} />
           <Route path="project/:projectId/trends" element={<Trends />} />
-          <Route path="project/:projectId/risk" element={<RiskScore />} />
+          {/* <Route path="project/:projectId/risk" element={<RiskScore />} /> */}
+          <Route path="project/:projectId/correlation" element={<Correlation />} />
+          <Route path="project/:projectId/packages" element={<Packages />} />
+          {/* <Route path="project/:projectId/stats" element={<Stats />} /> */}
+          <Route path="project/:projectId/module-stats" element={<ModuleStats />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

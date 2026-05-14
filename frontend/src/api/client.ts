@@ -40,7 +40,7 @@ export const api = {
   getTrends: (projectId: string, metric: string) =>
     request<import("../types").TrendSeries[]>(`/trends/${projectId}?metric=${metric}`),
 
-  getRisk: (projectId: string, release: string, weights: Record<string, number>) => {
+  getRisk: (projectId: string, release: string, weights: Record<string, number>, stat: string) => {
     const params = new URLSearchParams({
       w_cbo: String(weights.cbo ?? 0.25),
       w_wmc: String(weights.wmc ?? 0.25),
@@ -48,17 +48,34 @@ export const api = {
       w_loc: String(weights.loc ?? 0.15),
       w_dit: String(weights.dit ?? 0.10),
       w_noc: String(weights.noc ?? 0.05),
+      stat,
     });
     return request<import("../types").RiskRow[]>(`/risk/${projectId}/${release}?${params}`);
   },
 
-  getCorrelation: (projectId: string, release: string, x: string, y: string) =>
+  getCorrelation: (projectId: string, release: string, x: string, y: string, stat: string) =>
     request<import("../types").CorrelationPoint[]>(
-      `/correlation/${projectId}/${release}?x=${x}&y=${y}`
+      `/correlation/${projectId}/${release}?x=${x}&y=${y}&stat=${stat}`
     ),
 
   getStructure: (projectId: string, release: string) =>
     request<import("../types").StructureGroup[]>(`/structure/${projectId}/${release}`),
+
+  getStats: (projectId: string) =>
+    request<Record<string, Record<string, import("../types").MetricStats>>>(`/stats/${projectId}`),
+
+  getHistogram: (projectId: string, release: string, metric: string, bins?: number) =>
+    request<import("../types").HistogramBin[]>(
+      `/histogram/${projectId}/${release}/${metric}${bins ? `?bins=${bins}` : ""}`
+    ),
+
+  getPackages: (projectId: string, release: string, depth: number) =>
+    request<import("../types").PackageRow[]>(
+      `/packages/${projectId}/${release}?depth=${depth}`
+    ),
+
+  getModuleStats: (projectId: string, release: string) =>
+    request<import("../types").ModuleStatsData>(`/module-stats/${projectId}/${release}`),
 
   deleteProject: (projectId: string) =>
     request<{ deleted: string }>(`/projects/${projectId}`, { method: "DELETE" }),
