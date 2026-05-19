@@ -8,7 +8,9 @@ const NAV = (projectId: string) => [
   { label: "Structure", to: `/project/${projectId}/structure` },
   { label: "Heatmap", to: `/project/${projectId}/heatmap` },
   { label: "Trends", to: `/project/${projectId}/trends` },
-  { label: "Risk Score", to: `/project/${projectId}/risk` },
+  { label: "Module Stats", to: `/project/${projectId}/module-stats` },
+  { label: "Correlation",  to: `/project/${projectId}/correlation` },
+  { label: "Packages",     to: `/project/${projectId}/packages` },
 ];
 
 export default function Structure() {

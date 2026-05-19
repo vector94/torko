@@ -10,6 +10,7 @@ export default function Home() {
   const navigate = useNavigate();
   const [url, setUrl] = useState("");
   const [releasesInput, setReleasesInput] = useState(DEFAULT_RELEASES);
+  const [tools, setTools] = useState<Record<string, boolean>>({ ck: true, ckjm: false });
   const [jobId, setJobId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +46,9 @@ export default function Home() {
         .map((r) => r.trim())
         .filter(Boolean);
       if (!releases.length) throw new Error("Enter at least one release tag.");
-      const res = await api.analyse({ github_url: url.trim(), releases, tools: ["ck"] });
+      const selectedTools = Object.entries(tools).filter(([, v]) => v).map(([k]) => k);
+      if (!selectedTools.length) throw new Error("Select at least one tool.");
+      const res = await api.analyse({ github_url: url.trim(), releases, tools: selectedTools });
       setJobId(res.job_id);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
@@ -90,6 +93,36 @@ export default function Home() {
             onChange={(e) => setReleasesInput(e.target.value)}
             className="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 text-sm font-mono focus:outline-none focus:border-torko-500"
           />
+        </div>
+
+        <div>
+          <label className="block text-sm text-gray-400 mb-2">Metrics tools</label>
+          <div className="flex gap-4">
+            {[
+              { key: "ck", label: "CK", desc: "Source-level OO metrics (CBO, WMC, LCOM*, …)" },
+              { key: "ckjm", label: "CKJM", desc: "Bytecode-level metrics (Ca, NPM) via Maven Central" },
+            ].map(({ key, label, desc }) => (
+              <label
+                key={key}
+                className={`flex items-start gap-3 flex-1 cursor-pointer border rounded-lg px-4 py-3 transition-colors ${
+                  tools[key]
+                    ? "border-torko-600 bg-torko-950/30"
+                    : "border-gray-700 bg-gray-900 hover:border-gray-600"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={!!tools[key]}
+                  onChange={(e) => setTools((prev) => ({ ...prev, [key]: e.target.checked }))}
+                  className="mt-0.5 accent-torko-500"
+                />
+                <div>
+                  <div className="text-sm font-semibold">{label}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">{desc}</div>
+                </div>
+              </label>
+            ))}
+          </div>
         </div>
 
         {error && (

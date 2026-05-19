@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ResponsiveBar } from "@nivo/bar";
 import { api } from "../api/client";
 
+
 export default function Overview() {
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
@@ -25,9 +26,6 @@ export default function Overview() {
 
   const totalClasses = modules.reduce((s, m) => s + (m.class_count ?? 0), 0);
   const totalLOC = modules.reduce((s, m) => s + (m.loc ?? 0), 0);
-  const avgCBO = modules.length
-    ? (modules.reduce((s, m) => s + (m.cbo ?? 0), 0) / modules.length).toFixed(1)
-    : "—";
 
   const barData = [...modules]
     .sort((a, b) => (b.loc ?? 0) - (a.loc ?? 0))
@@ -43,7 +41,9 @@ export default function Overview() {
           { label: "Structure", to: `/project/${projectId}/structure` },
           { label: "Heatmap", to: `/project/${projectId}/heatmap` },
           { label: "Trends", to: `/project/${projectId}/trends` },
-          { label: "Risk Score", to: `/project/${projectId}/risk` },
+          { label: "Module Stats", to: `/project/${projectId}/module-stats` },
+          { label: "Correlation",  to: `/project/${projectId}/correlation` },
+          { label: "Packages",     to: `/project/${projectId}/packages` },
         ].map(({ label, to }) => (
           <NavLink
             key={to}
@@ -73,16 +73,16 @@ export default function Overview() {
       </div>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-3 gap-4 mb-8">
         {[
-          { label: "Modules", value: modules.length },
-          { label: "Classes", value: totalClasses.toLocaleString() },
-          { label: "Lines of Code", value: totalLOC.toLocaleString() },
-          { label: "Avg CBO", value: avgCBO },
-        ].map(({ label, value }) => (
+          { label: "Modules",       value: modules.length,                note: "Maven modules in this release" },
+          { label: "Classes",       value: totalClasses.toLocaleString(), note: "Total Java classes across all modules" },
+          { label: "Lines of Code", value: totalLOC.toLocaleString(),     note: "Sum of LOC across all modules" },
+        ].map(({ label, value, note }) => (
           <div key={label} className="bg-gray-900 border border-gray-800 rounded-xl p-4">
             <div className="text-2xl font-bold">{value}</div>
             <div className="text-xs text-gray-500 mt-1">{label}</div>
+            <div className="text-xs text-gray-600 mt-0.5 italic">{note}</div>
           </div>
         ))}
       </div>
@@ -122,9 +122,6 @@ export default function Overview() {
               <th className="text-left px-4 py-3">Module</th>
               <th className="text-right px-4 py-3">Classes</th>
               <th className="text-right px-4 py-3">LOC</th>
-              <th className="text-right px-4 py-3">Avg CBO</th>
-              <th className="text-right px-4 py-3">Avg WMC</th>
-              <th className="text-right px-4 py-3">Avg LCOM*</th>
               <th className="px-4 py-3" />
             </tr>
           </thead>
@@ -138,9 +135,6 @@ export default function Overview() {
                 <td className="px-4 py-3 font-mono text-xs">{m.module}</td>
                 <td className="px-4 py-3 text-right text-gray-400">{m.class_count}</td>
                 <td className="px-4 py-3 text-right">{m.loc?.toLocaleString() ?? "—"}</td>
-                <td className="px-4 py-3 text-right">{m.cbo?.toFixed(1) ?? "—"}</td>
-                <td className="px-4 py-3 text-right">{m.wmc?.toFixed(1) ?? "—"}</td>
-                <td className="px-4 py-3 text-right">{m.lcom_star?.toFixed(3) ?? "—"}</td>
                 <td className="px-4 py-3 text-right text-torko-400 text-xs">drill →</td>
               </tr>
             ))}

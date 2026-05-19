@@ -5,36 +5,64 @@ import { ResponsiveLine } from "@nivo/line";
 import { api } from "../api/client";
 import { METRICS } from "../types";
 
-const TREND_METRICS = ["cbo", "wmc", "rfc", "lcom_star", "loc", "nom", "dit"];
+const TREND_METRICS = ["cbo", "cbo_modified", "wmc", "rfc", "lcom_star", "loc", "nom", "nof", "dit", "noc", "fanin", "fanout"];
+
+const STAT_OPTIONS = [
+  { key: "mean",   label: "Mean",   desc: "Arithmetic average across all classes — sensitive to outliers" },
+  { key: "median", label: "Median", desc: "Middle value — robust to outlier classes, preferred for skewed OO metrics" },
+  { key: "sd",     label: "SD",     desc: "Standard Deviation — how spread out class values are within the module" },
+  { key: "iqr",    label: "IQR",    desc: "Interquartile Range (Q3 − Q1) — spread of the middle 50% of classes, unaffected by extremes" },
+  { key: "cv",     label: "CV",     desc: "Coefficient of Variation (SD ÷ Mean) — relative spread, comparable across modules of different sizes" },
+  { key: "p90",    label: "P90",    desc: "90th percentile — 90% of classes are at or below this value, highlights the upper tail" },
+  { key: "max",    label: "Max",    desc: "Highest single class value — worst-case class in the module" },
+  { key: "sum",    label: "Sum",    desc: "Total across all classes — appropriate for additive size metrics (LOC, NOM, NOF)" },
+] as const;
+
+type StatKey = "mean" | "median" | "sd" | "iqr" | "cv" | "p90" | "max" | "sum";
 
 export default function Trends() {
   const { projectId } = useParams<{ projectId: string }>();
   const [metric, setMetric] = useState("cbo");
+  const [stat, setStat]     = useState<StatKey>("median");
 
-  const { data: series = [], isLoading } = useQuery({
+  const { data: rawSeries = [], isLoading } = useQuery({
     queryKey: ["trends", projectId, metric],
     queryFn: () => api.getTrends(projectId!, metric),
     enabled: !!projectId,
   });
 
-  // Show only top 10 modules by last-release value to keep chart readable
+  // Map selected stat to y for the line chart
+  const series = rawSeries.map((s) => ({
+    id: s.id,
+    data: s.data.map((pt) => ({
+      x: (pt as Record<string, unknown>).x as string,
+      y: ((pt as Record<string, unknown>)[stat] ?? 0) as number,
+    })),
+  }));
+
+  // Top 10 modules by last-release value of selected stat
   const top = [...series]
     .sort((a, b) => {
-      const av = a.data[a.data.length - 1]?.y ?? 0;
-      const bv = b.data[b.data.length - 1]?.y ?? 0;
+      const av = (a.data[a.data.length - 1]?.y ?? 0) as number;
+      const bv = (b.data[b.data.length - 1]?.y ?? 0) as number;
       return bv - av;
     })
     .slice(0, 10);
 
+  const activeStat = STAT_OPTIONS.find((s) => s.key === stat)!;
+  const metricLabel = METRICS[metric] ?? metric;
+
   return (
     <div>
-      <div className="flex items-center gap-1 mb-6 text-sm">
+      <div className="flex items-center gap-1 mb-6 text-sm flex-wrap">
         {[
-          { label: "Overview", to: `/project/${projectId}` },
-          { label: "Structure", to: `/project/${projectId}/structure` },
-          { label: "Heatmap", to: `/project/${projectId}/heatmap` },
-          { label: "Trends", to: `/project/${projectId}/trends` },
-          { label: "Risk Score", to: `/project/${projectId}/risk` },
+          { label: "Overview",     to: `/project/${projectId}` },
+          { label: "Structure",    to: `/project/${projectId}/structure` },
+          { label: "Heatmap",      to: `/project/${projectId}/heatmap` },
+          { label: "Trends",       to: `/project/${projectId}/trends` },
+          { label: "Module Stats", to: `/project/${projectId}/module-stats` },
+          { label: "Correlation",  to: `/project/${projectId}/correlation` },
+          { label: "Packages",     to: `/project/${projectId}/packages` },
         ].map(({ label, to }) => (
           <NavLink
             key={to}
@@ -50,27 +78,42 @@ export default function Trends() {
           </NavLink>
         ))}
 
-        <div className="ml-auto flex items-center gap-2">
-          <label className="text-xs text-gray-500">Metric</label>
-          <select
-            value={metric}
-            onChange={(e) => setMetric(e.target.value)}
-            className="bg-gray-900 border border-gray-700 rounded-md px-3 py-1.5 text-sm focus:outline-none"
-          >
-            {TREND_METRICS.map((m) => (
-              <option key={m} value={m}>{METRICS[m] ?? m}</option>
-            ))}
-          </select>
+        <div className="ml-auto flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-gray-500">Metric</label>
+            <select
+              value={metric}
+              onChange={(e) => setMetric(e.target.value)}
+              className="bg-gray-900 border border-gray-700 rounded-md px-3 py-1.5 text-sm focus:outline-none"
+            >
+              {TREND_METRICS.map((m) => (
+                <option key={m} value={m}>{METRICS[m] ?? m}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-gray-500">Stat</label>
+            <select
+              value={stat}
+              onChange={(e) => setStat(e.target.value as StatKey)}
+              className="bg-gray-900 border border-gray-700 rounded-md px-3 py-1.5 text-sm focus:outline-none"
+            >
+              {STAT_OPTIONS.map((s) => (
+                <option key={s.key} value={s.key}>{s.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
       <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
         <h2 className="text-sm font-semibold text-gray-400 mb-1">
-          {METRICS[metric] ?? metric} across releases — top 10 modules
+          {metricLabel} — {activeStat.label} per module across releases · top 10
         </h2>
-        <p className="text-xs text-gray-600 mb-4">
-          Rising lines indicate worsening maintainability. Ranked by latest release value.
-        </p>
+        <div className="bg-gray-800/50 border border-gray-700 rounded-lg px-3 py-2 mb-4 max-w-2xl">
+          <p className="text-xs text-gray-300 leading-relaxed">{activeStat.desc}</p>
+          <p className="text-xs text-gray-600 mt-1">Rising lines indicate worsening values. Modules ranked by their latest release value.</p>
+        </div>
 
         {isLoading ? (
           <div className="h-96 flex items-center justify-center text-gray-600">Loading…</div>
@@ -91,7 +134,11 @@ export default function Trends() {
               pointBorderWidth={2}
               pointBorderColor={{ from: "serieColor" }}
               axisBottom={{ tickRotation: -30 }}
-              axisLeft={{ legend: METRICS[metric] ?? metric, legendPosition: "middle", legendOffset: -50 }}
+              axisLeft={{
+                legend: `${metricLabel} (${activeStat.label})`,
+                legendPosition: "middle",
+                legendOffset: -50,
+              }}
               legends={[
                 {
                   anchor: "bottom-right",
@@ -109,8 +156,10 @@ export default function Trends() {
               ]}
               tooltip={({ point }) => (
                 <div className="bg-gray-800 text-xs px-2 py-1 rounded">
-                  <strong>{point.serieId}</strong> · {point.data.xFormatted}:{" "}
-                  <strong>{point.data.yFormatted}</strong>
+                  <strong>{point.serieId}</strong> · {point.data.xFormatted}
+                  <br />
+                  <span className="text-gray-400">{activeStat.label}:</span>{" "}
+                  <strong>{(point.data.y as number).toFixed(2)}</strong>
                 </div>
               )}
             />
