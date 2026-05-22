@@ -1,28 +1,54 @@
-# torko
+# Torko
 
-**Java Code Metrics Platform**
+**Java Code Metrics Analysis Platform**
 
-Turn any Java GitHub repository into rich, interactive code quality insights — across releases, modules, and classes.
+Torko turns any public Maven Java repository into interactive, release-by-release code quality insights. Point it at a GitHub repo, pick your release tags, and explore OO metrics across modules and classes through a set of purpose-built analysis views.
+
+---
+
+## Views
+
+| View | What it shows |
+|------|---------------|
+| **Overview** | Module-level summary table — LOC, classes, CBO, WMC, LCOM*, debt ratio |
+| **Structure** | Maven module tree and class distribution |
+| **Heatmap** | Colour-coded metric grid across all modules and releases |
+| **Trends** | Line charts tracking any metric across selected releases |
+| **Correlation** | Scatter plots and Spearman/Kendall/Pearson correlation for any metric pair |
+| **Module Stats** | Deep-dive descriptive statistics for a single module |
+| **Packages** | Package-level aggregation of class metrics |
+| **Stats** | Population-level descriptive stats and outlier detection |
+| **Risk Score** | Composite maintainability ranking with per-module breakdown |
+
+---
 
 ## Features
 
-- Analyse multiple releases of any Maven-based Java project
-- Class-level OO metrics via CK: CBO, WMC, RFC, LCOM*, DIT, NOC, LOC, NOM, NOF, FanIn, FanOut
-- Maven module structure tree
-- Heatmap, trends, risk score, and drilldown views
+- Analyse multiple releases of any public Maven Java project side by side
+- Class-level OO metrics via CK 0.7.0: CBO, WMC, RFC, LCOM*, DIT, NOC, LOC, NOM, NOF, FanIn, FanOut
+- Spearman, Kendall and Pearson correlations with Theil-Sen regression
+- Shapiro-Wilk normality testing per metric
+- SQALE debt ratio and composite risk scoring
 - Async job pipeline with live progress polling
+- SQLite backend — no external database required
+
+---
 
 ## Tech Stack
 
 - **Backend:** FastAPI + SQLite (async, WAL mode)
 - **Frontend:** React + TypeScript + Vite + TanStack Query + Nivo charts
-- **Metrics tool:** CK 0.7.0
+- **Metrics:** CK 0.7.0, CKJM
+
+---
 
 ## Prerequisites
 
 - Python 3.9+
 - Node.js 18+
 - Java 11+ (required to run CK)
+
+---
 
 ## Setup
 
@@ -66,24 +92,26 @@ npm run dev
 
 The app will be available at **http://localhost:5173**
 
-## Running the app (after initial setup)
+---
+
+## Running (after initial setup)
 
 **Tab 1 — Backend:**
 ```bash
-cd backend
-source .venv/bin/activate
+cd backend && source .venv/bin/activate
 python3 -m uvicorn main:app --reload --port 8000
 ```
 
 **Tab 2 — Frontend:**
 ```bash
-cd frontend
-npm run dev
+cd frontend && npm run dev
 ```
+
+---
 
 ## Usage
 
-1. Open the app and paste a GitHub repository URL (must be a public Maven Java project)
-2. Select the release tags to analyse
-3. Submit — progress is shown live while CK runs
-4. Explore metrics across the Overview, Structure, Heatmap, Trends, and Risk Score views
+1. Open **http://localhost:5173** and paste a public GitHub repository URL (Maven Java project)
+2. Select the release tags you want to analyse
+3. Submit — CK runs in the background with live progress updates
+4. Explore results across the nine analysis views listed above
