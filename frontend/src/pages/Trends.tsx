@@ -63,6 +63,8 @@ export default function Trends() {
           { label: "Module Stats", to: `/project/${projectId}/module-stats` },
           { label: "Correlation",  to: `/project/${projectId}/correlation` },
           { label: "Packages",     to: `/project/${projectId}/packages` },
+          { label: "Risk Score",   to: `/project/${projectId}/risk` },
+          { label: "Stats",        to: `/project/${projectId}/stats` },
         ].map(({ label, to }) => (
           <NavLink
             key={to}

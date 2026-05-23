@@ -13,6 +13,8 @@ const NAV = (projectId: string) => [
   { label: "Module Stats", to: `/project/${projectId}/module-stats` },
   { label: "Correlation",  to: `/project/${projectId}/correlation` },
   { label: "Packages",     to: `/project/${projectId}/packages` },
+          { label: "Risk Score",   to: `/project/${projectId}/risk` },
+          { label: "Stats",        to: `/project/${projectId}/stats` },
 ];
 
 const CHART_METRIC_OPTIONS = [
