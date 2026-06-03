@@ -6,6 +6,44 @@ Torko turns any public Maven Java repository into interactive, release-by-releas
 
 ---
 
+## Screenshots
+
+**Home** — paste a GitHub repo URL, select release tags and metrics tools, and start the analysis.
+
+![Home](assets/01-home.png)
+
+---
+
+**Overview** — module-level summary showing class count, LOC bar chart, and a drillable module table for the selected release.
+
+![Overview](assets/02-overview.png)
+
+---
+
+**Heatmap** — colour-coded grid of every metric across all modules. Instantly reveals which modules stand out and which metrics drive the pattern.
+
+![Heatmap](assets/03-heatmap.png)
+
+---
+
+**Trends** — track any metric across all analysed releases with one line per module. Shows how structural quality evolves over time.
+
+![Trends](assets/04-trends.png)
+
+---
+
+**Correlation** — interactive scatter plot for any metric pair with Spearman, Kendall and Pearson coefficients computed on the fly.
+
+![Correlation](assets/05-correlation.png)
+
+---
+
+**Risk Score** — composite maintainability ranking across all modules with adjustable metric weights, so you can focus remediation where it matters most.
+
+![Risk Score](assets/06-risk-score.png)
+
+---
+
 ## Views
 
 | View | What it shows |
